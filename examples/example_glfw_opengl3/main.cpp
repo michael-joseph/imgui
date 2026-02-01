@@ -53,6 +53,20 @@
 #endif
 
 
+#define LOOP_PROTOCOL_CHECKBOX(btn_name, btn_var) {\
+    if (btn_var) {\
+        if (ImGui::Checkbox(btn_name, &btn_var)) {\
+            disable_all_loop_buttons();\
+        }\
+    }\
+    else {\
+        if (ImGui::Checkbox(btn_name, &btn_var)) {\
+            disable_all_loop_buttons();\
+            btn_var = true;\
+        }\
+    }}\
+
+
 ImVec2 window_param_pos(0.0f, 0.0f);
 ImVec2 window_param_size(0.3f, 1.0f);
 
@@ -82,19 +96,13 @@ void Parameter_Window() {
         disable_all_loop_buttons();
     }
     ImGui::SameLine();
-    if (ImGui::Checkbox("A-line Loop", &aline_loop)) {
-        disable_all_loop_buttons();
-        aline_loop = true;
-    }
+    LOOP_PROTOCOL_CHECKBOX("A-line loop", aline_loop);
     //
     if (ImGui::Button("B-scan")) {
         disable_all_loop_buttons();
     }
     ImGui::SameLine();
-    if (ImGui::Checkbox("B-scan Loop", &bscan_loop)) {
-        disable_all_loop_buttons();
-        bscan_loop = true;
-    }
+    LOOP_PROTOCOL_CHECKBOX("B-scan loop", bscan_loop);
     ImGui::End();
 }
 
