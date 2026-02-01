@@ -10,12 +10,35 @@
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
+#include "implot.h"
 #include <stdio.h>
+#include <iostream>
+#include <vector>
+
+
+#include <random>
+#include <chrono>
+
+
+#define GLFW_EXPOSE_NATIVE_WIN32
+//#define GLFW_EXPOSE_NATIVE_WGL
+//#define GLFW_NATIVE_INCLUDE_NONE
+
 #define GL_SILENCE_DEPRECATION
 #if defined(IMGUI_IMPL_OPENGL_ES2)
 #include <GLES2/gl2.h>
 #endif
 #include <GLFW/glfw3.h> // Will drag system OpenGL headers
+#include <GLFW/glfw3native.h>
+
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
+
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+
+
 
 // [Win32] Our example includes a copy of glfw3.lib pre-compiled with VS2010 to maximize ease of testing and compatibility with old VS compilers.
 // To link with VS2010-era libraries, VS2015+ requires linking with legacy_stdio_definitions.lib, which we do using this pragma.
@@ -29,10 +52,135 @@
 #include "../libs/emscripten/emscripten_mainloop_stub.h"
 #endif
 
+
+ImVec2 window_param_pos(0.0f, 0.0f);
+ImVec2 window_param_size(0.3f, 1.0f);
+
+bool aline_loop = false;
+bool bscan_loop = false;
+
+ImVec2 window_bscan_pos(0.3f, 0.0f);
+ImVec2 window_bscan_size(0.7f, 1.0f);
+
+
+void disable_all_loop_buttons() {
+    aline_loop = false;
+    bscan_loop = false;
+}
+
+
 static void glfw_error_callback(int error, const char* description)
 {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
 }
+
+
+void Parameter_Window() {
+    ImGui::Begin("Parameters", nullptr, ImGuiWindowFlags_NoCollapse);
+    //
+    if (ImGui::Button("A-line")) {
+        disable_all_loop_buttons();
+    }
+    ImGui::SameLine();
+    if (ImGui::Checkbox("A-line Loop", &aline_loop)) {
+        disable_all_loop_buttons();
+        aline_loop = true;
+    }
+    //
+    if (ImGui::Button("B-scan")) {
+        disable_all_loop_buttons();
+    }
+    ImGui::SameLine();
+    if (ImGui::Checkbox("B-scan Loop", &bscan_loop)) {
+        disable_all_loop_buttons();
+        bscan_loop = true;
+    }
+    ImGui::End();
+}
+
+void Demo_Images() {
+    static ImVec2 bmin(0, 0);
+    static ImVec2 bmax(1, 1);
+    static ImVec2 uv0(0, 0);
+    static ImVec2 uv1(1, 1);
+    static ImVec4 tint(1, 1, 1, 1);
+
+    // Create an OpenGL texture
+    static bool first_call = true;
+    static GLuint textureId = 0;
+    const size_t width = 320, height = 240;
+    // make checkerboard pattern
+    const size_t checkerSize = 20;
+    std::vector<uint8_t> data(width * height * 4);
+    //
+    unsigned seed = std::chrono::system_clock::now().time_since_epoch().count();
+    std::mt19937 engine(seed);
+    int min = 100;
+    int max = 255;
+    std::uniform_int_distribution<int> dist(min, max);
+
+    for (size_t y = 0; y < height; ++y)
+    {
+        uint8_t* row = &data[y * width * 4];
+        for (size_t x = 0; x < width; ++x)
+        {
+            const bool isWhite = ((x / checkerSize) % 2) == ((y / checkerSize) % 2);
+            row[x * 4 + 0] = isWhite ? dist(engine) : 50;
+            row[x * 4 + 1] = isWhite ? dist(engine) : 50;
+            row[x * 4 + 2] = isWhite ? dist(engine) : 50;
+            row[x * 4 + 3] = 255;
+        }
+    }
+    {
+        if (first_call) {
+            // Initialize OpenGL texture
+            glGenTextures(1, &textureId);
+            glBindTexture(GL_TEXTURE_2D, textureId);
+            // Set texture parameters
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            
+            // Upload image data to texture
+            glTexImage2D(
+                GL_TEXTURE_2D,
+                0,
+                GL_RGBA,
+                static_cast<GLsizei>(width),
+                static_cast<GLsizei>(height),
+                0,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                data.data());
+            // Unbind texture
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }//
+        else {
+            glBindTexture(GL_TEXTURE_2D, textureId);
+            glTexSubImage2D(
+                GL_TEXTURE_2D,
+                0,
+                0,
+                0,
+                static_cast<GLsizei>(width),
+                static_cast<GLsizei>(height),
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                data.data()
+            );
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+    }
+    first_call = false;
+    ImGui::Begin("B-scan", nullptr, ImGuiWindowFlags_NoCollapse);
+        //ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(0, 0));
+        if (ImPlot::BeginPlot("b-scan", ImGui::GetContentRegionAvail(), ImPlotFlags_::ImPlotFlags_NoTitle)) {
+            ImPlot::PlotImage("b-scan", textureId, bmin, bmax, uv0, uv1, tint);
+            ImPlot::EndPlot();
+        }
+    //ImPlot::PopStyleVar();
+    ImGui::End();
+}
+
 
 // Main code
 int main(int, char**)
@@ -70,9 +218,10 @@ int main(int, char**)
     //glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);            // 3.0+ only
 #endif
 
+
     // Create window with graphics context
     float main_scale = ImGui_ImplGlfw_GetContentScaleForMonitor(glfwGetPrimaryMonitor()); // Valid on GLFW 3.3+ only
-    GLFWwindow* window = glfwCreateWindow((int)(1280 * main_scale), (int)(800 * main_scale), "Dear ImGui GLFW+OpenGL3 example", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow((int)(1600 * main_scale), (int)(1000 * main_scale), "imgui test", nullptr, nullptr);
     if (window == nullptr)
         return 1;
     glfwMakeContextCurrent(window);
@@ -81,9 +230,13 @@ int main(int, char**)
     // Setup Dear ImGui context
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
+    ImPlot::CreateContext();
+
     ImGuiIO& io = ImGui::GetIO(); (void)io;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     // Enable Keyboard Controls
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
+
+    io.FontGlobalScale = 1.5f;
 
     // Setup Dear ImGui style
     ImGui::StyleColorsDark();
@@ -96,10 +249,18 @@ int main(int, char**)
 
     // Setup Platform/Renderer backends
     ImGui_ImplGlfw_InitForOpenGL(window, true);
+
 #ifdef __EMSCRIPTEN__
     ImGui_ImplGlfw_InstallEmscriptenCallbacks(window, "#canvas");
 #endif
     ImGui_ImplOpenGL3_Init(glsl_version);
+
+    // Try to set the window titlebar to dark.
+    // This doesn't seem to be working.
+    // HWND hwnd = glfwGetWin32Window(window);
+    // bool value = true;
+    // ::DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &value, sizeof(value));
+    
 
     // Load Fonts
     // - If fonts are not explicitly loaded, Dear ImGui will call AddFontDefault() to select an embedded font: either AddFontDefaultVector() or AddFontDefaultBitmap().
@@ -123,7 +284,7 @@ int main(int, char**)
     // Our state
     bool show_demo_window = true;
     bool show_another_window = false;
-    ImVec4 clear_color = ImVec4(0.45f, 0.55f, 0.60f, 1.00f);
+    ImVec4 clear_color = ImVec4(0.1f, 0.1f, 0.1f, 1.00f);
 
     // Main loop
 #ifdef __EMSCRIPTEN__
@@ -152,42 +313,47 @@ int main(int, char**)
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        // 1. Show the big demo window (Most of the sample code is in ImGui::ShowDemoWindow()! You can browse its code to learn more about Dear ImGui!).
-        if (show_demo_window)
-            ImGui::ShowDemoWindow(&show_demo_window);
+        // Get the size of the main viewport
+        ImVec2 viewportSize = ImGui::GetMainViewport()->Size;
 
-        // 2. Show a simple window that we create ourselves. We use a Begin/End pair to create a named window.
-        {
-            static float f = 0.0f;
-            static int counter = 0;
 
-            ImGui::Begin("Hello, world!");                          // Create a window called "Hello, world!" and append into it.
+        ImGui::SetNextWindowSize(
+            ImVec2(
+                viewportSize.x * window_param_size.x,
+                viewportSize.y * window_param_size.y),
+            ImGuiCond_Always);
+        ImGui::SetNextWindowPos(
+            ImVec2(
+                viewportSize.x * window_param_pos.x,
+                viewportSize.y * window_param_pos.y),
+            ImGuiCond_Always);
+        Parameter_Window();
 
-            ImGui::Text("This is some useful text.");               // Display some text (you can use a format strings too)
-            ImGui::Checkbox("Demo Window", &show_demo_window);      // Edit bools storing our window open/close state
-            ImGui::Checkbox("Another Window", &show_another_window);
 
-            ImGui::SliderFloat("float", &f, 0.0f, 1.0f);            // Edit 1 float using a slider from 0.0f to 1.0f
-            ImGui::ColorEdit3("clear color", (float*)&clear_color); // Edit 3 floats representing a color
+        ImVec2 myWindowSize(viewportSize.x * 0.7f, viewportSize.y);
+        ImGui::SetNextWindowSize(myWindowSize, ImGuiCond_Always);
+        ImGui::SetNextWindowPos(ImVec2(viewportSize.x * 0.3f, 0.0f), ImGuiCond_Always);
 
-            if (ImGui::Button("Button"))                            // Buttons return true when clicked (most widgets return true when edited/activated)
-                counter++;
-            ImGui::SameLine();
-            ImGui::Text("counter = %d", counter);
+        // ImGui::SetCursorPos
 
-            ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / io.Framerate, io.Framerate);
-            ImGui::End();
-        }
+        ImGui::SetNextWindowSize(
+            ImVec2(
+                viewportSize.x * window_bscan_size.x,
+                viewportSize.y * window_bscan_size.y),
+            ImGuiCond_Always);
+        ImGui::SetNextWindowPos(
+            ImVec2(
+                viewportSize.x * window_bscan_pos.x,
+                viewportSize.y * window_bscan_pos.y),
+            ImGuiCond_Always);
+        Demo_Images();
 
-        // 3. Show another simple window.
-        if (show_another_window)
-        {
-            ImGui::Begin("Another Window", &show_another_window);   // Pass a pointer to our bool variable (the window will have a closing button that will clear the bool when clicked)
-            ImGui::Text("Hello from another window!");
-            if (ImGui::Button("Close Me"))
-                show_another_window = false;
-            ImGui::End();
-        }
+        //ImGuiViewport* viewport = ImGui::GetMainViewport();
+        //ImGui::SetNextWindowPos(
+        //    ImVec2(viewport->WorkPos.x, viewport->WorkPos.y + viewport->WorkSize.y),
+        //    ImGuiCond_Always,
+        //    ImVec2(0.0f, 1.0f) // Pivot at bottom-left of the window
+        //);
 
         // Rendering
         ImGui::Render();
@@ -207,6 +373,7 @@ int main(int, char**)
     // Cleanup
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
+    ImPlot::DestroyContext();
     ImGui::DestroyContext();
 
     glfwDestroyWindow(window);
@@ -214,3 +381,8 @@ int main(int, char**)
 
     return 0;
 }
+
+
+
+
+
